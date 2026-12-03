@@ -14,7 +14,7 @@ export function WidgetEmpty({ message }: { message: string }) {
 
 export function WidgetFooter({ left, right }: { left: ReactNode; right?: ReactNode }) {
   return (
-    <div className="widget-divider mt-auto flex items-center justify-between gap-2 pt-1">
+    <div className="widget-divider mt-auto flex shrink-0 items-center justify-between gap-2 pt-1 text-xs">
       <span className="truncate">{left}</span>
       {right !== undefined && (
         <span className="widget-secondary shrink-0 whitespace-nowrap tabular-nums">{right}</span>
@@ -37,7 +37,7 @@ export function WidgetRow({
   valueClassName?: string;
 }) {
   return (
-    <div className="flex items-center justify-between gap-2 py-0.5">
+    <div className="flex items-center justify-between gap-2 py-px text-xs leading-5">
       <span className="flex min-w-0 items-center gap-1.5">
         {dotClassName && (
           <span className={`inline-block h-2 w-2 shrink-0 rounded-full ${dotClassName}`} />

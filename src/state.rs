@@ -16,10 +16,15 @@ use crate::widget_system::{SharedWidgetRegistry, WidgetContext, WidgetHandlerDyn
 use crate::widgets::adguard_home_widget::AdGuardHomeWidget;
 use crate::widgets::clock_widget::ClockWidget;
 use crate::widgets::jellyfin_random_show_widget::JellyfinRandomShowWidget;
+use crate::widgets::jellyfin_widget::JellyfinWidget;
 use crate::widgets::prowlarr_widget::ProwlarrWidget;
+use crate::widgets::qbittorrent_widget::QBittorrentWidget;
 use crate::widgets::quick_links_widget::QuickLinksWidget;
+use crate::widgets::seerr_widget::SeerrWidget;
 use crate::widgets::sonarr_calendar_widget::SonarrCalendarWidget;
+use crate::widgets::sonarr_widget::SonarrWidget;
 use crate::widgets::system_stats_widget::SystemStatsWidget;
+use crate::widgets::transmission_widget::TransmissionWidget;
 use crate::widgets::weather_widget::WeatherWidget;
 
 const PLUGIN_LIFECYCLE_QUEUE_CAPACITY: usize = 8;
@@ -213,9 +218,14 @@ impl AppState {
     pub(crate) fn builtin_widgets(http_client: reqwest::Client) -> Vec<Arc<dyn WidgetHandlerDyn>> {
         vec![
             WidgetRegistry::handler(AdGuardHomeWidget::new(http_client.clone())),
-            WidgetRegistry::handler(SonarrCalendarWidget::new(http_client.clone())),
-            WidgetRegistry::handler(ProwlarrWidget::new(http_client.clone())),
+            WidgetRegistry::handler(JellyfinWidget::new(http_client.clone())),
             WidgetRegistry::handler(JellyfinRandomShowWidget::new(http_client.clone())),
+            WidgetRegistry::handler(ProwlarrWidget::new(http_client.clone())),
+            WidgetRegistry::handler(QBittorrentWidget::new(http_client.clone())),
+            WidgetRegistry::handler(SeerrWidget::new(http_client.clone())),
+            WidgetRegistry::handler(SonarrWidget::new(http_client.clone())),
+            WidgetRegistry::handler(SonarrCalendarWidget::new(http_client.clone())),
+            WidgetRegistry::handler(TransmissionWidget::new(http_client.clone())),
             WidgetRegistry::handler(SystemStatsWidget::new()),
             WidgetRegistry::handler(WeatherWidget::new(http_client)),
             WidgetRegistry::handler(ClockWidget::new()),

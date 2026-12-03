@@ -166,14 +166,6 @@ a.service-card:hover {
   pointer-events: none;
 }
 
-.widget-preview-note {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  color: var(--muted-foreground);
-  font-size: 0.625rem;
-}
-
 .dashboard-grid-search {
   grid-auto-rows: minmax(4.5rem, auto);
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -124,13 +124,23 @@ mod tests {
             ("QuickLinks", (3, 2)),
             ("SystemStats", (6, 4)),
             ("Weather", (4, 3)),
+            ("Sonarr", (4, 2)),
             ("SonarrCalendar", (4, 4)),
             ("Prowlarr", (4, 2)),
             ("AdGuard", (4, 2)),
+            ("Jellyfin", (4, 2)),
             ("JellyfinRandomShow", (4, 3)),
+            ("Seerr", (4, 2)),
+            ("Transmission", (4, 2)),
+            ("qBittorrent", (4, 2)),
         ] {
             assert_eq!(registry.default_size(name), Some(expected), "{name}");
         }
+
+        assert_eq!(
+            registry.get("qBittorrent").unwrap().descriptor().title,
+            "qBittorrent"
+        );
 
         assert!(registry.get("SystemStats").is_some());
         assert!(!registry.get("SystemStats").unwrap().catalog_visible());

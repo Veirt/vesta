@@ -14,7 +14,6 @@ export function WidgetPreview({ name }: { name: string }) {
   return (
     <div className="widget-preview">
       <WidgetPreviewBody name={name} />
-      <span className="widget-preview-note">Sample preview</span>
     </div>
   );
 }

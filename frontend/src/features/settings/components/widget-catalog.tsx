@@ -38,14 +38,17 @@ function WidgetCatalog({
                   <span className="ml-2 text-xs text-muted-foreground">{widget.name}</span>
                 </h3>
                 <p className="mt-1 text-sm leading-5 text-muted-foreground">{widget.description}</p>
-                <div className="mt-3 h-40 overflow-hidden rounded-md border border-border/70 bg-background p-3">
+                <div className="mt-3 h-44 overflow-hidden rounded-md border border-border/70 bg-background p-3">
                   <WidgetPreview name={widget.name} />
                 </div>
-                <p className="mt-3 text-xs text-muted-foreground">
-                  {widget.fields.length === 0
-                    ? "No configuration required"
-                    : `${widget.fields.length} structured ${widget.fields.length === 1 ? "setting" : "settings"}`}
-                </p>
+                <div className="mt-3 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span>
+                    {widget.fields.length === 0
+                      ? "No configuration required"
+                      : `${widget.fields.length} structured ${widget.fields.length === 1 ? "setting" : "settings"}`}
+                  </span>
+                  <span>Sample preview</span>
+                </div>
               </li>
             ))}
           </ul>

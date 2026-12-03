@@ -129,6 +129,14 @@ pub fn refresh_interval_field(default: u64) -> WidgetField {
     )
 }
 
+pub fn default_refresh_30() -> u64 {
+    30
+}
+
+pub fn default_refresh_60() -> u64 {
+    60
+}
+
 pub fn default_refresh_300() -> u64 {
     300
 }
@@ -406,7 +414,11 @@ impl WidgetRegistry {
 
     pub fn names(&self) -> Vec<&str> {
         let mut names: Vec<&str> = self.widgets.keys().map(|s| s.as_str()).collect();
-        names.sort_unstable();
+        names.sort_unstable_by(|a, b| {
+            a.to_ascii_lowercase()
+                .cmp(&b.to_ascii_lowercase())
+                .then_with(|| a.cmp(b))
+        });
         names
     }
 

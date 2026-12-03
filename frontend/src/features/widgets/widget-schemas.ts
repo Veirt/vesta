@@ -146,6 +146,98 @@ export const AdGuardPayloadSchema = v.object({
   top_blocked_domains: v.optional(v.array(AdGuardTopDomainSchema), []),
 });
 
+export const JellyfinSessionSchema = v.object({
+  user: v.pipe(v.string(), v.minLength(1)),
+  title: v.pipe(v.string(), v.minLength(1)),
+  client: v.optional(v.string(), ""),
+  paused: v.optional(v.boolean(), false),
+  transcoding: v.optional(v.boolean(), false),
+});
+
+export const JellyfinPayloadSchema = v.object({
+  active_streams: v.optional(v.number(), 0),
+  transcoding_streams: v.optional(v.number(), 0),
+  movies: v.optional(v.number(), 0),
+  series: v.optional(v.number(), 0),
+  episodes: v.optional(v.number(), 0),
+  sessions: v.optional(v.array(JellyfinSessionSchema), []),
+});
+
+export const SeerrRequestSchema = v.object({
+  id: v.number(),
+  title: v.pipe(v.string(), v.minLength(1)),
+  media_type: v.picklist(["movie", "tv"]),
+  status: v.picklist(["pending", "approved", "processing", "available", "declined", "failed"]),
+  requested_by: v.optional(v.string(), ""),
+});
+
+export const SeerrPayloadSchema = v.object({
+  pending: v.optional(v.number(), 0),
+  approved: v.optional(v.number(), 0),
+  processing: v.optional(v.number(), 0),
+  available: v.optional(v.number(), 0),
+  total: v.optional(v.number(), 0),
+  recent: v.optional(v.array(SeerrRequestSchema), []),
+});
+
+export const SonarrQueueItemSchema = v.object({
+  id: v.number(),
+  title: v.pipe(v.string(), v.minLength(1)),
+  status: v.optional(v.string(), "queued"),
+  progress_percent: v.optional(v.number(), 0),
+  timeleft: v.optional(v.nullable(v.string()), null),
+});
+
+export const SonarrPayloadSchema = v.object({
+  series_count: v.optional(v.number(), 0),
+  monitored_series: v.optional(v.number(), 0),
+  episodes_have: v.optional(v.number(), 0),
+  episodes_total: v.optional(v.number(), 0),
+  missing_episodes: v.optional(v.number(), 0),
+  queued_count: v.optional(v.number(), 0),
+  queue: v.optional(v.array(SonarrQueueItemSchema), []),
+});
+
+export const TransmissionTorrentSchema = v.object({
+  id: v.number(),
+  name: v.pipe(v.string(), v.minLength(1)),
+  state: v.picklist(["downloading", "seeding", "checking", "queued", "paused"]),
+  progress_percent: v.optional(v.number(), 0),
+  download_speed: v.optional(v.number(), 0),
+  upload_speed: v.optional(v.number(), 0),
+});
+
+export const TransmissionPayloadSchema = v.object({
+  download_speed: v.optional(v.number(), 0),
+  upload_speed: v.optional(v.number(), 0),
+  active_count: v.optional(v.number(), 0),
+  downloading_count: v.optional(v.number(), 0),
+  seeding_count: v.optional(v.number(), 0),
+  paused_count: v.optional(v.number(), 0),
+  total_count: v.optional(v.number(), 0),
+  torrents: v.optional(v.array(TransmissionTorrentSchema), []),
+});
+
+export const QBittorrentTorrentSchema = v.object({
+  hash: v.pipe(v.string(), v.minLength(1)),
+  name: v.pipe(v.string(), v.minLength(1)),
+  state: v.picklist(["downloading", "seeding", "checking", "paused", "error"]),
+  progress_percent: v.optional(v.number(), 0),
+  download_speed: v.optional(v.number(), 0),
+  upload_speed: v.optional(v.number(), 0),
+});
+
+export const QBittorrentPayloadSchema = v.object({
+  download_speed: v.optional(v.number(), 0),
+  upload_speed: v.optional(v.number(), 0),
+  connection_status: v.optional(v.string(), "connected"),
+  downloading_count: v.optional(v.number(), 0),
+  seeding_count: v.optional(v.number(), 0),
+  paused_count: v.optional(v.number(), 0),
+  total_count: v.optional(v.number(), 0),
+  torrents: v.optional(v.array(QBittorrentTorrentSchema), []),
+});
+
 export const PluginWidgetPayloadSchema = v.object({
   entry: v.pipe(v.string(), v.minLength(1)),
   config: v.optional(v.record(v.string(), v.unknown()), {}),
