@@ -110,7 +110,10 @@ fn validate_items(
             width.unwrap_or(1),
             height.unwrap_or(1),
         );
-        if !(1..=12).contains(&width) || !(1..=12).contains(&height) || x + width > 12 || y > 10_000
+        if !(1..=12).contains(&width)
+            || !(1..=12).contains(&height)
+            || x.saturating_add(width) > 12
+            || y > 10_000
         {
             return Err(VestaError::InvalidDashboard(format!(
                 "dashboard tile '{id}' has an invalid saved layout"

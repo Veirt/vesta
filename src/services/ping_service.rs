@@ -66,14 +66,15 @@ impl PingService {
             .head(url.clone())
             .timeout(self.timeout)
             .send()
-            .await;
-        if let Ok(response) = &head {
-            if response.status().is_success() {
-                return Ok(true);
-            }
-            if response.status() != reqwest::StatusCode::METHOD_NOT_ALLOWED {
-                return Ok(false);
-            }
+            .await?;
+        if head.status().is_success() {
+            return Ok(true);
+        }
+        if !matches!(
+            head.status(),
+            reqwest::StatusCode::METHOD_NOT_ALLOWED | reqwest::StatusCode::NOT_IMPLEMENTED
+        ) {
+            return Ok(false);
         }
 
         let response = self

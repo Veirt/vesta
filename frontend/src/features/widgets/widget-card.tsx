@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { DashboardWidget } from "@/shared/schemas/core";
-import { WidgetError } from "@/features/widgets/builtins";
+import { BUILTIN_WIDGETS } from "@/features/widgets/builtins";
+import { WidgetError } from "@/features/widgets/builtins/shared";
 import { useWidgetData } from "@/features/widgets/use-widget-data";
 import { WidgetContent } from "@/features/widgets/widget-content";
 import { WidgetPreviewBody } from "@/features/widgets/widget-preview";
@@ -15,9 +16,7 @@ function WidgetFrame({
   editing: boolean;
   children: ReactNode;
 }) {
-  // The Jellyfin tile overlays the series title on its artwork, so the
-  // dashboard heading would duplicate it.
-  const showTitle = widget.name !== "JellyfinRandomShow";
+  const showTitle = !BUILTIN_WIDGETS[widget.name]?.hideFrameTitle;
   return (
     <article
       className={`widget-frame${editing ? " h-full" : " service-layout-item"}`}

@@ -1,6 +1,7 @@
+import { previewData } from "@/features/widgets/builtins";
 import { PluginWidgetPreview } from "@/features/widgets/plugin-iframe";
 import { WidgetContent } from "@/features/widgets/widget-content";
-import { PLUGIN_NAME_PREFIX, previewData } from "@/features/widgets/widget-schemas";
+import { PLUGIN_NAME_PREFIX } from "@/features/widgets/widget-schemas";
 
 export function WidgetPreviewBody({ name, title }: { name: string; title?: string }) {
   if (name.startsWith(PLUGIN_NAME_PREFIX)) {

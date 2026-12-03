@@ -109,11 +109,12 @@ pub async fn logout(
         state.database.delete_session(&token_hash(&token)).await?;
     }
 
+    let secure = if state.cookie_secure { "; Secure" } else { "" };
+    let cookie = format!("{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0{secure}");
+    let cookie = HeaderValue::from_str(&cookie)
+        .map_err(|error| VestaError::Config(format!("failed to clear session cookie: {error}")))?;
     let mut response = jsend::success(json!({ "message": "Signed out" })).into_response();
-    response.headers_mut().insert(
-        SET_COOKIE,
-        HeaderValue::from_static("vesta_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"),
-    );
+    response.headers_mut().insert(SET_COOKIE, cookie);
     Ok(response)
 }
 

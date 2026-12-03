@@ -1,13 +1,15 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Local, Utc};
 use reqwest::Client;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
 use crate::error::VestaResult;
-use crate::http_client::{join_url, send_checked_json};
-use crate::widget_system::{WidgetContext, WidgetField, WidgetHandler, WidgetQuery};
+use crate::http_client::{encode_path_segment, get_with_api_key, join_url, send_checked_logged};
+use crate::widget_system::{
+    WidgetContext, WidgetField, WidgetHandler, WidgetQuery, api_key_field, url_field,
+};
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Config {
@@ -15,47 +17,44 @@ pub struct Config {
     pub key: String,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
 struct Series {
     title: String,
-    #[serde(alias = "titleSlug", rename(serialize = "titleSlug"))]
     title_slug: String,
+    #[serde(default)]
     runtime: i64,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
 struct CalendarEntry {
-    #[serde(alias = "seriesId", rename(serialize = "seriesId"))]
+    #[serde(default)]
+    id: Option<u64>,
     series_id: u32,
-    #[serde(alias = "seasonNumber", rename(serialize = "seasonNumber"))]
-    season_number: u8,
-    #[serde(alias = "episodeNumber", rename(serialize = "episodeNumber"))]
+    season_number: u32,
     episode_number: u32,
-    title: Option<String>,
-    #[serde(alias = "airDateUtc", rename(serialize = "airDateUtc"))]
     air_date_utc: DateTime<Utc>,
     series: Series,
-    #[serde(alias = "hasFile", rename(serialize = "hasFile"))]
     has_file: bool,
-    monitored: bool,
-    #[serde(
-        skip_deserializing,
-        alias = "isDownloading",
-        rename(serialize = "isDownloading")
-    )]
+    #[serde(skip_deserializing)]
     is_downloading: bool,
 }
 
 type Calendar = Vec<CalendarEntry>;
 
 #[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
 struct DownloadRecord {
-    #[serde(alias = "seriesId", rename(serialize = "seriesId"))]
-    series_id: u32,
+    #[serde(default)]
+    episode_id: Option<u64>,
+    #[serde(default)]
+    series_id: Option<u32>,
 }
 
 #[derive(Deserialize, Debug)]
 struct DownloadQueue {
+    #[serde(default)]
     records: Vec<DownloadRecord>,
 }
 
@@ -78,24 +77,36 @@ impl SonarrCalendarWidget {
             ("end", &day_after_tomorrow.format("%Y-%m-%d").to_string()),
         ];
 
-        send_checked_json(
-            self.client
-                .get(join_url(&config.url, "/api/v3/calendar"))
-                .query(&params)
-                .header("X-Api-Key", &config.key),
-            |_| "Failed to fetch calendar".to_string(),
+        send_checked_logged(
+            get_with_api_key(&self.client, &config.url, "/api/v3/calendar", &config.key)
+                .query(&params),
+            "Sonarr",
+            "/api/v3/calendar",
         )
         .await
     }
 
     async fn fetch_download_queue(&self, config: &Config) -> VestaResult<DownloadQueue> {
-        send_checked_json(
-            self.client
-                .get(join_url(&config.url, "/api/v3/queue"))
-                .header("X-Api-Key", &config.key),
-            |_| "Failed to fetch download queue".to_string(),
+        send_checked_logged(
+            get_with_api_key(&self.client, &config.url, "/api/v3/queue", &config.key),
+            "Sonarr",
+            "/api/v3/queue",
         )
         .await
+    }
+}
+
+fn mark_downloading(calendar: &mut [CalendarEntry], records: &[DownloadRecord]) {
+    let episode_ids: HashSet<u64> = records.iter().filter_map(|r| r.episode_id).collect();
+    let fallback_series_ids: HashSet<u32> = records
+        .iter()
+        .filter(|r| r.episode_id.is_none())
+        .filter_map(|r| r.series_id)
+        .collect();
+
+    for entry in calendar {
+        entry.is_downloading = entry.id.is_some_and(|id| episode_ids.contains(&id))
+            || fallback_series_ids.contains(&entry.series_id);
     }
 }
 
@@ -147,20 +158,8 @@ impl WidgetHandler for SonarrCalendarWidget {
 
     fn fields(&self) -> Vec<WidgetField> {
         vec![
-            WidgetField::builtin(
-                "url",
-                "Sonarr URL",
-                "url",
-                true,
-                "The base URL of your Sonarr server.",
-            ),
-            WidgetField::builtin(
-                "key",
-                "API key",
-                "password",
-                true,
-                "Stored in config.toml; protect that file as a secret.",
-            ),
+            url_field("Sonarr URL", "The base URL of your Sonarr server."),
+            api_key_field("Stored in config.toml; protect that file as a secret."),
         ]
     }
 
@@ -177,19 +176,17 @@ impl WidgetHandler for SonarrCalendarWidget {
             self.fetch_download_queue(&config),
         );
         let mut calendar = calendar?;
-        let downloading: HashSet<u32> = queue?.records.into_iter().map(|r| r.series_id).collect();
-
-        for entry in &mut calendar {
-            entry.is_downloading = downloading.contains(&entry.series_id);
-        }
+        let queue = queue?;
+        mark_downloading(&mut calendar, &queue.records);
 
         let now = Utc::now();
         let entries = calendar
             .iter()
             .map(|entry| {
+                let slug = encode_path_segment(&entry.series.title_slug);
                 json!({
                     "date": entry.air_date_utc.with_timezone(&Local).format("%Y-%m-%d").to_string(),
-                    "series_url": join_url(&config.url, &format!("/series/{}", entry.series.title_slug)),
+                    "series_url": join_url(&config.url, &format!("/series/{slug}")),
                     "title": entry.series.title,
                     "season_number": entry.season_number,
                     "episode_number": entry.episode_number,
@@ -203,5 +200,46 @@ impl WidgetHandler for SonarrCalendarWidget {
             "calendar_url": join_url(&config.url, "/calendar"),
             "entries": entries,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CalendarEntry, DownloadRecord, mark_downloading};
+    use serde_json::json;
+
+    #[test]
+    fn parses_year_based_seasons_and_matches_queue_by_episode_id() {
+        let mut entries: Vec<CalendarEntry> = serde_json::from_value(json!([
+            {
+                "id": 101,
+                "seriesId": 7,
+                "seasonNumber": 2026,
+                "episodeNumber": 12,
+                "airDateUtc": "2026-11-14T20:00:00Z",
+                "series": { "title": "Daily Show", "titleSlug": "daily-show", "runtime": 30 },
+                "hasFile": false
+            },
+            {
+                "id": 102,
+                "seriesId": 7,
+                "seasonNumber": 2026,
+                "episodeNumber": 13,
+                "airDateUtc": "2026-11-15T20:00:00Z",
+                "series": { "title": "Daily Show", "titleSlug": "daily-show", "runtime": 30 },
+                "hasFile": false
+            }
+        ]))
+        .unwrap();
+
+        let records: Vec<DownloadRecord> = serde_json::from_value(json!([
+            { "episodeId": 101, "seriesId": 7 }
+        ]))
+        .unwrap();
+
+        mark_downloading(&mut entries, &records);
+        assert_eq!(entries[0].season_number, 2026);
+        assert!(entries[0].is_downloading);
+        assert!(!entries[1].is_downloading);
     }
 }

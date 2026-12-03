@@ -78,24 +78,10 @@ impl WidgetHandler for PluginWidgetHandler {
     type Config = WidgetConfig;
 
     fn parse_config(&self, raw: Option<&WidgetConfig>) -> VestaResult<Self::Config> {
-        let config = raw.cloned().unwrap_or_default();
-        for field in &self.spec.fields {
-            if !field.required {
-                continue;
-            }
-            let present = match config.get(&field.key) {
-                Some(Value::String(text)) => !text.trim().is_empty(),
-                Some(Value::Null) | None => false,
-                Some(_) => true,
-            };
-            if !present {
-                return Err(VestaError::InvalidWidgetConfig(format!(
-                    "widget '{}': field '{}' is required",
-                    self.spec.title, field.label
-                )));
-            }
-        }
-        Ok(config)
+        crate::widget_system::validate_fields(&self.fields(), raw).map_err(|error| {
+            VestaError::InvalidWidgetConfig(format!("widget '{}': {error}", self.spec.title))
+        })?;
+        Ok(raw.cloned().unwrap_or_default())
     }
 
     fn refresh_interval_secs(&self, _config: &Self::Config) -> Option<u64> {

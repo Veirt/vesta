@@ -54,7 +54,7 @@ export function QuickLinksField({
   const rows = links.map((link, index) => ({
     link,
     index,
-    rowKey: rowIds[index] ?? link.url,
+    rowKey: rowIds[index] ?? `link-fallback-${index}`,
   }));
 
   return (

@@ -1,10 +1,10 @@
 import * as v from "valibot";
 import { describe, expect, it } from "vite-plus/test";
+import { BUILTIN_WIDGET_NAMES, previewData } from "@/features/widgets/builtins";
 import {
   buildPluginAssetUrl,
   parsePluginWidgetName,
   PluginWidgetPayloadSchema,
-  previewData,
 } from "@/features/widgets/widget-schemas";
 
 describe("widget schemas and plugin helpers", () => {
@@ -32,16 +32,8 @@ describe("widget schemas and plugin helpers", () => {
     expect(parsed.entry).toBe("index.html");
     expect(parsed.config).toEqual({ label: "Counter", start_value: 3 });
 
-    for (const builtin of [
-      "Clock",
-      "QuickLinks",
-      "SystemStats",
-      "Weather",
-      "SonarrCalendar",
-      "JellyfinRandomShow",
-      "Prowlarr",
-      "AdGuard",
-    ]) {
+    expect(BUILTIN_WIDGET_NAMES.length).toBeGreaterThanOrEqual(8);
+    for (const builtin of BUILTIN_WIDGET_NAMES) {
       expect(Object.keys(previewData(builtin)).length).toBeGreaterThan(0);
     }
   });

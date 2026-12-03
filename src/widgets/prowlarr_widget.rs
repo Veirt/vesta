@@ -4,9 +4,10 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 
 use crate::error::VestaResult;
-use crate::http_client::{join_url, parse_logged, send_checked_json};
+use crate::http_client::{get_with_api_key, parse_logged, send_checked_logged};
 use crate::widget_system::{
-    WidgetContext, WidgetField, WidgetHandler, WidgetQuery, refresh_interval_field,
+    WidgetContext, WidgetField, WidgetHandler, WidgetQuery, api_key_field, default_refresh_300,
+    refresh_interval_field, url_field,
 };
 
 #[derive(Clone, Debug, Deserialize)]
@@ -14,14 +15,10 @@ pub struct Config {
     pub url: String,
     pub key: String,
     #[serde(
-        default = "default_refresh",
+        default = "default_refresh_300",
         deserialize_with = "crate::widget_system::debounced_u64"
     )]
     pub refresh_interval: u64,
-}
-
-fn default_refresh() -> u64 {
-    300
 }
 
 #[derive(Deserialize, Debug)]
@@ -87,15 +84,6 @@ pub struct ProwlarrWidget {
 impl ProwlarrWidget {
     pub fn new(client: reqwest::Client) -> Self {
         Self { client }
-    }
-
-    async fn fetch_json(&self, url: String, key: &str) -> VestaResult<Value> {
-        let error_url = url.clone();
-        send_checked_json(
-            self.client.get(&url).header("X-Api-Key", key),
-            move |status| format!("Prowlarr request to {error_url} failed: {status}"),
-        )
-        .await
     }
 
     fn parse_stats(&self, value: &Value) -> VestaResult<Vec<IndexerStatsEntry>> {
@@ -183,20 +171,8 @@ impl WidgetHandler for ProwlarrWidget {
 
     fn fields(&self) -> Vec<WidgetField> {
         vec![
-            WidgetField::builtin(
-                "url",
-                "Prowlarr URL",
-                "url",
-                true,
-                "The base URL of your Prowlarr instance.",
-            ),
-            WidgetField::builtin(
-                "key",
-                "API key",
-                "password",
-                true,
-                "Stored in config.toml; protect that file as a secret.",
-            ),
+            url_field("Prowlarr URL", "The base URL of your Prowlarr instance."),
+            api_key_field("Stored in config.toml; protect that file as a secret."),
             refresh_interval_field(300),
         ]
     }
@@ -211,17 +187,25 @@ impl WidgetHandler for ProwlarrWidget {
         _query: WidgetQuery,
         config: Config,
     ) -> VestaResult<Value> {
-        let key = config.key;
-        let (indexers_value, stats_value) = tokio::join!(
-            self.fetch_json(join_url(&config.url, "/api/v1/indexer"), &key),
-            self.fetch_json(join_url(&config.url, "/api/v1/indexerstats"), &key),
+        let (indexers, stats_value) = tokio::join!(
+            send_checked_logged::<Vec<IndexerEntry>>(
+                get_with_api_key(&self.client, &config.url, "/api/v1/indexer", &config.key),
+                "Prowlarr",
+                "/api/v1/indexer",
+            ),
+            send_checked_logged::<Value>(
+                get_with_api_key(
+                    &self.client,
+                    &config.url,
+                    "/api/v1/indexerstats",
+                    &config.key,
+                ),
+                "Prowlarr",
+                "/api/v1/indexerstats",
+            ),
         );
-        let indexers_value = indexers_value?;
-        let stats_value = stats_value?;
-
-        let indexers: Vec<IndexerEntry> =
-            parse_logged("Prowlarr", "/api/v1/indexer", &indexers_value)?;
-        let stats = self.parse_stats(&stats_value)?;
+        let indexers = indexers?;
+        let stats = self.parse_stats(&stats_value?)?;
         let rows = indexer_rows(indexers, stats);
         let (queries, grabs, average_response_time) = aggregate(&rows);
 

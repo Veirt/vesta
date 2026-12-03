@@ -4,9 +4,10 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 
 use crate::error::VestaResult;
-use crate::http_client::{join_url, parse_logged, send_checked_json};
+use crate::http_client::{join_url, send_checked_logged};
 use crate::widget_system::{
-    WidgetContext, WidgetField, WidgetHandler, WidgetQuery, refresh_interval_field,
+    WidgetContext, WidgetField, WidgetHandler, WidgetQuery, default_refresh_300, password_field,
+    refresh_interval_field, url_field, username_field,
 };
 
 #[derive(Clone, Debug, Deserialize)]
@@ -15,14 +16,10 @@ pub struct Config {
     pub username: String,
     pub password: String,
     #[serde(
-        default = "default_refresh",
+        default = "default_refresh_300",
         deserialize_with = "crate::widget_system::debounced_u64"
     )]
     pub refresh_interval: u64,
-}
-
-fn default_refresh() -> u64 {
-    300
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -135,11 +132,17 @@ impl AdGuardHomeWidget {
         Self { client }
     }
 
-    async fn fetch_json(&self, path: &str, username: &str, password: &str) -> VestaResult<Value> {
-        let error_path = path.to_string();
-        send_checked_json(
-            self.client.get(path).basic_auth(username, Some(password)),
-            move |status| format!("AdGuard Home request to {error_path} failed: {status}"),
+    async fn fetch_endpoint<T: serde::de::DeserializeOwned>(
+        &self,
+        config: &Config,
+        endpoint: &str,
+    ) -> VestaResult<T> {
+        send_checked_logged(
+            self.client
+                .get(join_url(&config.url, endpoint))
+                .basic_auth(&config.username, Some(&config.password)),
+            "AdGuard Home",
+            endpoint,
         )
         .await
     }
@@ -196,24 +199,12 @@ impl WidgetHandler for AdGuardHomeWidget {
 
     fn fields(&self) -> Vec<WidgetField> {
         vec![
-            WidgetField::builtin(
-                "url",
+            url_field(
                 "AdGuard Home URL",
-                "url",
-                true,
                 "The base URL of your AdGuard Home instance.",
             ),
-            WidgetField::builtin(
-                "username",
-                "Username",
-                "text",
-                true,
-                "The username you sign in to AdGuard Home with.",
-            ),
-            WidgetField::builtin(
-                "password",
-                "Password",
-                "password",
+            username_field(true, "The username you sign in to AdGuard Home with."),
+            password_field(
                 true,
                 "Stored in config.toml; protect that file as a secret.",
             ),
@@ -231,20 +222,13 @@ impl WidgetHandler for AdGuardHomeWidget {
         _query: WidgetQuery,
         config: Config,
     ) -> VestaResult<Value> {
-        let stats_url = join_url(&config.url, "/control/stats");
-        let status_url = join_url(&config.url, "/control/status");
-        let filtering_url = join_url(&config.url, "/control/filtering/status");
         let (stats, status, filtering) = tokio::join!(
-            self.fetch_json(&stats_url, &config.username, &config.password),
-            self.fetch_json(&status_url, &config.username, &config.password),
-            self.fetch_json(&filtering_url, &config.username, &config.password),
+            self.fetch_endpoint::<StatsResponse>(&config, "/control/stats"),
+            self.fetch_endpoint::<StatusResponse>(&config, "/control/status"),
+            self.fetch_endpoint::<FilteringStatus>(&config, "/control/filtering/status"),
         );
-        let stats: StatsResponse = parse_logged("AdGuard", "/control/stats", &stats?)?;
-        let status: StatusResponse = parse_logged("AdGuard", "/control/status", &status?)?;
-        let filtering: FilteringStatus =
-            parse_logged("AdGuard", "/control/filtering/status", &filtering?)?;
 
-        Ok(tile_payload(stats, status, filtering))
+        Ok(tile_payload(stats?, status?, filtering?))
     }
 }
 

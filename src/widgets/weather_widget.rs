@@ -5,7 +5,8 @@ use serde_json::{Value, json};
 use crate::error::VestaResult;
 use crate::services::weather_service::{WeatherQuery, WeatherService, default_units};
 use crate::widget_system::{
-    WidgetContext, WidgetField, WidgetHandler, WidgetOption, WidgetQuery, refresh_interval_field,
+    WidgetContext, WidgetField, WidgetHandler, WidgetOption, WidgetQuery,
+    refresh_interval_field_range,
 };
 
 #[derive(Clone, Debug, Deserialize)]
@@ -117,8 +118,6 @@ impl WidgetHandler for WeatherWidget {
     }
 
     fn fields(&self) -> Vec<WidgetField> {
-        let mut refresh = refresh_interval_field(600).with_range(60.0, 3600.0);
-        refresh.description = std::borrow::Cow::Borrowed("Choose a value from 60 to 3600 seconds.");
         vec![
             WidgetField::builtin(
                 "latitude",
@@ -148,7 +147,7 @@ impl WidgetHandler for WeatherWidget {
                 WidgetOption::builtin("celsius", "Celsius"),
                 WidgetOption::builtin("fahrenheit", "Fahrenheit"),
             ]),
-            refresh,
+            refresh_interval_field_range(600, 60, 3600, "Choose a value from 60 to 3600 seconds."),
         ]
     }
 

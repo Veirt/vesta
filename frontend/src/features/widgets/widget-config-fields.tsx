@@ -128,6 +128,9 @@ export function WidgetConfigFields({
           >
             <Input
               type={inputType}
+              step={field.kind === "number" ? "any" : undefined}
+              min={field.kind === "number" ? field.min : undefined}
+              max={field.kind === "number" ? field.max : undefined}
               value={inputValue}
               required={field.required}
               onChange={(event) => {

@@ -61,9 +61,18 @@ impl NodeService {
     pub async fn stats_for(&self, id: &str) -> Result<NodeStats, VestaError> {
         match self.observation(id).await {
             Some(NodeObservation::Stats(stats)) => Ok(stats),
-            Some(NodeObservation::Failed) | None => Err(VestaError::InvalidWidgetConfig(format!(
-                "unknown node '{id}'"
-            ))),
+            Some(NodeObservation::Failed) | None => {
+                let known = self.configuration.borrow().iter().any(|node| node.id == id);
+                if known {
+                    Err(VestaError::Metrics(crate::error::MetricsError(format!(
+                        "metrics for node '{id}' are currently unavailable"
+                    ))))
+                } else {
+                    Err(VestaError::InvalidWidgetConfig(format!(
+                        "unknown node '{id}'"
+                    )))
+                }
+            }
         }
     }
 

@@ -87,16 +87,50 @@ impl WidgetField {
     }
 }
 
-pub fn refresh_interval_field(default: u64) -> WidgetField {
+pub fn url_field(label: &'static str, description: &'static str) -> WidgetField {
+    WidgetField::builtin("url", label, "url", true, description)
+}
+
+pub fn api_key_field(description: &'static str) -> WidgetField {
+    WidgetField::builtin("key", "API key", "password", true, description)
+}
+
+pub fn username_field(required: bool, description: &'static str) -> WidgetField {
+    WidgetField::builtin("username", "Username", "text", required, description)
+}
+
+pub fn password_field(required: bool, description: &'static str) -> WidgetField {
+    WidgetField::builtin("password", "Password", "password", required, description)
+}
+
+pub fn refresh_interval_field_range(
+    default: u64,
+    min: u64,
+    max: u64,
+    description: &'static str,
+) -> WidgetField {
     WidgetField::builtin(
         "refresh_interval",
         "Refresh every (seconds)",
         "number",
         true,
-        "How often this widget requests updated values (1–3600 seconds).",
+        description,
     )
     .with_default(serde_json::json!(default))
-    .with_range(1.0, 3600.0)
+    .with_range(min as f64, max as f64)
+}
+
+pub fn refresh_interval_field(default: u64) -> WidgetField {
+    refresh_interval_field_range(
+        default,
+        1,
+        3600,
+        "How often this widget requests updated values (1–3600 seconds).",
+    )
+}
+
+pub fn default_refresh_300() -> u64 {
+    300
 }
 
 fn number_from<'de, T: DeserializeOwned, D>(
@@ -123,7 +157,96 @@ pub fn debounced_u64<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, 
 }
 
 pub fn debounced_f64<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
-    number_from(deserializer, |s| s.parse().ok())
+    let number = number_from(deserializer, |s| s.parse::<f64>().ok())?;
+    if !number.is_finite() {
+        return Err(serde::de::Error::custom("number must be finite"));
+    }
+    Ok(number)
+}
+
+fn value_is_empty(value: Option<&Value>) -> bool {
+    match value {
+        None | Some(Value::Null) => true,
+        Some(Value::String(text)) => text.trim().is_empty(),
+        Some(_) => false,
+    }
+}
+
+fn parse_number_value(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(num) => num.as_f64().filter(|n| n.is_finite()),
+        Value::String(text) => text.trim().parse::<f64>().ok().filter(|n| n.is_finite()),
+        _ => None,
+    }
+}
+
+pub fn validate_fields(
+    fields: &[WidgetField],
+    raw: Option<&crate::config::WidgetConfig>,
+) -> VestaResult<()> {
+    for field in fields {
+        let value = raw
+            .and_then(|config| config.get(field.key.as_ref()))
+            .or(field.default.as_ref());
+        if value_is_empty(value) {
+            if field.required {
+                return Err(VestaError::InvalidWidgetConfig(format!(
+                    "field '{}' is required",
+                    field.label
+                )));
+            }
+            continue;
+        }
+        let Some(value) = value else {
+            continue;
+        };
+
+        match field.kind.as_ref() {
+            "url" => {
+                let valid = value
+                    .as_str()
+                    .is_some_and(|text| crate::validation::valid_http_url(text.trim()));
+                if !valid {
+                    return Err(VestaError::InvalidWidgetConfig(format!(
+                        "field '{}' must be a valid http(s) URL",
+                        field.label
+                    )));
+                }
+            }
+            "number" => {
+                let Some(number) = parse_number_value(value) else {
+                    return Err(VestaError::InvalidWidgetConfig(format!(
+                        "field '{}' must be a finite number",
+                        field.label
+                    )));
+                };
+                if field.min.is_some_and(|min| number < min)
+                    || field.max.is_some_and(|max| number > max)
+                {
+                    return Err(VestaError::InvalidWidgetConfig(format!(
+                        "field '{}' is outside its supported range",
+                        field.label
+                    )));
+                }
+            }
+            "select" => {
+                let selected = match value {
+                    Value::String(text) => Some(text.as_str()),
+                    _ => None,
+                };
+                let valid = selected
+                    .is_some_and(|text| field.options.iter().any(|option| option.value == text));
+                if !valid {
+                    return Err(VestaError::InvalidWidgetConfig(format!(
+                        "field '{}' must be one of the available options",
+                        field.label
+                    )));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -442,6 +565,7 @@ impl<W: WidgetHandler + 'static> WidgetHandlerDyn for DynWidget<W> {
     }
 
     fn validate_erased(&self, widget: &Widget) -> VestaResult<()> {
+        validate_fields(&self.inner.fields(), widget.config.as_ref())?;
         self.inner.parse_config(widget.config.as_ref()).map(|_| ())
     }
 
@@ -459,6 +583,7 @@ impl<W: WidgetHandler + 'static> WidgetHandlerDyn for DynWidget<W> {
         if widget.name != self.inner.name() {
             return Err(VestaError::WidgetNotFound { id: query.id });
         }
+        validate_fields(&self.inner.fields(), widget.config.as_ref())?;
         let config = self.inner.parse_config(widget.config.as_ref())?;
         let refresh_interval_secs = self.inner.refresh_interval_secs(&config);
         let widget = self.inner.handle_request(ctx, query, config).await?;
@@ -618,5 +743,67 @@ mod tests {
             "count": "five", "ratio": 1.0
         }));
         assert!(result.is_err());
+
+        for non_finite in ["NaN", "inf", "-inf"] {
+            let result = serde_json::from_value::<DebouncedSample>(serde_json::json!({
+                "count": 5, "ratio": non_finite
+            }));
+            assert!(result.is_err(), "{non_finite} should be rejected");
+        }
+    }
+
+    #[test]
+    fn validate_fields_enforces_required_urls_ranges_and_options() {
+        let fields = vec![
+            url_field("URL", "Base URL"),
+            WidgetField::builtin("mode", "Mode", "select", true, "Display mode")
+                .with_default(serde_json::json!("compact"))
+                .with_options(vec![
+                    WidgetOption::builtin("compact", "Compact"),
+                    WidgetOption::builtin("full", "Full"),
+                ]),
+            refresh_interval_field(300),
+        ];
+
+        let valid = options(serde_json::json!({ "url": "https://example.test" }));
+        validate_fields(&fields, Some(&valid)).unwrap();
+
+        let bad_scheme = options(serde_json::json!({ "url": "javascript:alert(1)" }));
+        assert!(
+            validate_fields(&fields, Some(&bad_scheme))
+                .unwrap_err()
+                .to_string()
+                .contains("http(s) URL")
+        );
+
+        let blank_url = options(serde_json::json!({ "url": "   " }));
+        assert!(
+            validate_fields(&fields, Some(&blank_url))
+                .unwrap_err()
+                .to_string()
+                .contains("required")
+        );
+
+        let bad_option = options(serde_json::json!({
+            "url": "https://example.test",
+            "mode": "bogus"
+        }));
+        assert!(
+            validate_fields(&fields, Some(&bad_option))
+                .unwrap_err()
+                .to_string()
+                .contains("available options")
+        );
+
+        let out_of_range = options(serde_json::json!({
+            "url": "https://example.test",
+            "refresh_interval": 99999
+        }));
+        assert!(
+            validate_fields(&fields, Some(&out_of_range))
+                .unwrap_err()
+                .to_string()
+                .contains("supported range")
+        );
     }
 }

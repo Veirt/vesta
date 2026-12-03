@@ -4,9 +4,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::error::{VestaError, VestaResult};
-use crate::http_client::{join_url, send_checked_with};
+use crate::http_client::{
+    encode_path_segment, get_with_jellyfin_token, join_url, read_bounded_body, send_checked_with,
+};
 use crate::widget_system::{
     DynamicOption, WidgetContext, WidgetField, WidgetHandler, WidgetOption, WidgetQuery,
+    api_key_field, url_field,
 };
 
 #[derive(Clone, Debug, Deserialize)]
@@ -19,23 +22,19 @@ pub struct Config {
     pub display: Option<String>,
 }
 
-#[derive(Clone, Serialize, Deserialize, Debug)]
+#[derive(Clone, Deserialize, Debug)]
 struct Series {
     #[serde(alias = "Id")]
     id: String,
     #[serde(alias = "Name")]
     name: String,
-    #[serde(alias = "ImageTags", rename(serialize = "image_tags"), default)]
+    #[serde(alias = "ImageTags", default)]
     image_tags: ImageTags,
-    #[serde(
-        alias = "BackdropImageTags",
-        rename(serialize = "backdrop_image_tags"),
-        default
-    )]
+    #[serde(alias = "BackdropImageTags", default)]
     backdrop_image_tags: Vec<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Default, Clone)]
+#[derive(Deserialize, Debug, Default, Clone)]
 struct ImageTags {
     #[serde(alias = "Primary", default)]
     primary: Option<String>,
@@ -64,13 +63,11 @@ fn display_mode(config: &Config) -> &'static str {
 }
 
 fn to_show(base: &str, series: Series, display: &'static str) -> RandomShow {
+    let encoded_id = encode_path_segment(&series.id);
     let poster_url = series.image_tags.primary.as_ref().map(|_| {
         join_url(
             base,
-            &format!(
-                "/Items/{}/Images/Primary?maxWidth=600&quality=90",
-                series.id
-            ),
+            &format!("/Items/{encoded_id}/Images/Primary?maxWidth=600&quality=90"),
         )
     });
     let backdrop_url = if series.backdrop_image_tags.is_empty() {
@@ -78,16 +75,13 @@ fn to_show(base: &str, series: Series, display: &'static str) -> RandomShow {
     } else {
         Some(join_url(
             base,
-            &format!(
-                "/Items/{}/Images/Backdrop/0?maxWidth=1280&quality=80",
-                series.id
-            ),
+            &format!("/Items/{encoded_id}/Images/Backdrop/0?maxWidth=1280&quality=80"),
         ))
     };
     RandomShow {
         display,
         title: series.name,
-        series_url: join_url(base, &format!("/web/index.html#!/details?id={}", series.id)),
+        series_url: join_url(base, &format!("/web/index.html#!/details?id={encoded_id}")),
         poster_url,
         backdrop_url,
     }
@@ -103,15 +97,7 @@ impl JellyfinRandomShowWidget {
     }
 
     fn authorized(&self, config: &Config, path: &str) -> reqwest::RequestBuilder {
-        self.client
-            .get(join_url(&config.url, path))
-            .header(
-                "Authorization",
-                format!(
-                    "MediaBrowser Token=\"{}\", Client=Vesta, Device=Vesta, DeviceId=Vesta, Version=1.0",
-                    config.key
-                ),
-            )
+        get_with_jellyfin_token(&self.client, &config.url, path, &config.key)
     }
 
     fn api_error(status: StatusCode, context: &str) -> VestaError {
@@ -124,27 +110,50 @@ impl JellyfinRandomShowWidget {
             }
             _ => format!("Jellyfin returned HTTP {status} while fetching {context}."),
         };
-        VestaError::ApiError { status, message }
+        VestaError::ApiError {
+            status: StatusCode::BAD_GATEWAY,
+            message,
+        }
     }
 
-    async fn check_reachable(
+    async fn fetch_checked<T: serde::de::DeserializeOwned>(
         &self,
-        config: &Config,
         context: &str,
+        endpoint: &str,
         request: reqwest::RequestBuilder,
-    ) -> VestaResult<reqwest::Response> {
-        let base = config.url.trim_end_matches('/');
-        send_checked_with(
+    ) -> VestaResult<T> {
+        let response = send_checked_with(
             request,
-            |error| VestaError::ApiError {
+            |error| {
+                tracing::warn!(widget = "JellyfinRandomShow", endpoint, %error, "Jellyfin request failed");
+                VestaError::ApiError {
+                    status: StatusCode::BAD_GATEWAY,
+                    message: format!("Could not reach the Jellyfin server for {context}."),
+                }
+            },
+            |status| {
+                tracing::warn!(widget = "JellyfinRandomShow", endpoint, %status, "Jellyfin returned error status");
+                Self::api_error(status, context)
+            },
+        )
+        .await?;
+        let bytes = read_bounded_body(response, "JellyfinRandomShow", endpoint).await?;
+        serde_json::from_slice(&bytes).map_err(|error| {
+            let payload: String = String::from_utf8_lossy(&bytes).chars().take(512).collect();
+            tracing::warn!(
+                widget = "JellyfinRandomShow",
+                endpoint,
+                %error,
+                payload,
+                "Jellyfin payload did not match the expected shape"
+            );
+            VestaError::ApiError {
                 status: StatusCode::BAD_GATEWAY,
                 message: format!(
-                    "Could not reach the Jellyfin server at {base} for {context}: {error}"
+                    "Jellyfin {endpoint} payload did not match the expected shape: {error}"
                 ),
-            },
-            |status| Self::api_error(status, context),
-        )
-        .await
+            }
+        })
     }
 
     async fn fetch_random_series(&self, config: &Config) -> VestaResult<ItemsPage> {
@@ -161,25 +170,21 @@ impl JellyfinRandomShowWidget {
             params.push(("ParentId", library));
         }
 
-        let response = self
-            .check_reachable(
-                config,
-                "the series list",
-                self.authorized(config, "/Items").query(&params),
-            )
-            .await?;
-        Ok(response.json::<ItemsPage>().await?)
+        self.fetch_checked(
+            "the series list",
+            "/Items",
+            self.authorized(config, "/Items").query(&params),
+        )
+        .await
     }
 
     async fn fetch_libraries(&self, config: &Config) -> VestaResult<Value> {
-        let response = self
-            .check_reachable(
-                config,
-                "the media libraries",
-                self.authorized(config, "/Library/MediaFolders"),
-            )
-            .await?;
-        Ok(response.json::<Value>().await?)
+        self.fetch_checked(
+            "the media libraries",
+            "/Library/MediaFolders",
+            self.authorized(config, "/Library/MediaFolders"),
+        )
+        .await
     }
 
     fn draft_config(config_json: &Value) -> VestaResult<Config> {
@@ -230,18 +235,8 @@ impl WidgetHandler for JellyfinRandomShowWidget {
 
     fn fields(&self) -> Vec<WidgetField> {
         vec![
-            WidgetField::builtin(
-                "url",
-                "Jellyfin URL",
-                "url",
-                true,
-                "The base URL of your Jellyfin server.",
-            ),
-            WidgetField::builtin(
-                "key",
-                "API key",
-                "password",
-                true,
+            url_field("Jellyfin URL", "The base URL of your Jellyfin server."),
+            api_key_field(
                 "Create one in the Jellyfin dashboard. Stored in config.toml; protect that file as a secret.",
             ),
             WidgetField::builtin(

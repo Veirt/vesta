@@ -7,15 +7,23 @@ export type WidgetDataState =
   | { status: "ready"; data: WidgetData; error: "" }
   | { status: "error"; data: WidgetData | null; error: string };
 
+type KeyedWidgetDataState = WidgetDataState & { key: string };
+
+const LOADING_STATE: WidgetDataState = {
+  status: "loading",
+  data: null,
+  error: "",
+};
+
 export function useWidgetData(
   widgetName: string,
   itemId: string,
   refreshInterval: number | null,
 ): WidgetDataState {
-  const [state, setState] = useState<WidgetDataState>({
-    status: "loading",
-    data: null,
-    error: "",
+  const requestKey = `${widgetName}:${itemId}`;
+  const [state, setState] = useState<KeyedWidgetDataState>({
+    key: requestKey,
+    ...LOADING_STATE,
   });
 
   useEffect(() => {
@@ -25,14 +33,15 @@ export function useWidgetData(
       void fetchWidgetData(widgetName, itemId, controller.signal)
         .then((widget) => {
           if (!controller.signal.aborted) {
-            setState({ status: "ready", data: widget, error: "" });
+            setState({ key: requestKey, status: "ready", data: widget, error: "" });
           }
         })
         .catch((cause: unknown) => {
           if (!controller.signal.aborted) {
             setState((current) => ({
+              key: requestKey,
               status: "error",
-              data: current.data,
+              data: current.key === requestKey ? current.data : null,
               error: cause instanceof Error ? cause.message : "Widget data could not be loaded",
             }));
           }
@@ -49,7 +58,7 @@ export function useWidgetData(
       controller.abort();
       clearInterval(interval);
     };
-  }, [widgetName, itemId, refreshInterval]);
+  }, [widgetName, itemId, refreshInterval, requestKey]);
 
-  return state;
+  return state.key === requestKey ? state : LOADING_STATE;
 }

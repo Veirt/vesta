@@ -4,6 +4,29 @@ export function formatBytes(bytes: number, unit: "MiB" | "GiB" | "GB" = "GB"): s
   return `${(bytes / divisor).toFixed(0)}${unit === "MiB" ? "M" : "G"}`;
 }
 
+const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"] as const;
+
+export function formatBytesAuto(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  let value = bytes;
+  let unitIndex = 0;
+  while (value >= 1024 && unitIndex < BYTE_UNITS.length - 1) {
+    value /= 1024;
+    unitIndex += 1;
+  }
+  const formatted =
+    unitIndex === 0
+      ? Math.round(value).toString()
+      : value >= 100
+        ? value.toFixed(0)
+        : value.toFixed(1);
+  return `${formatted} ${BYTE_UNITS[unitIndex]}`;
+}
+
+export function formatTransferRate(bytesPerSecond: number): string {
+  return `${formatBytesAuto(bytesPerSecond)}/s`;
+}
+
 export function formatUptime(seconds: number, style: "compact" | "full" = "compact"): string {
   const days = Math.floor(seconds / 86_400);
   const hours = Math.floor((seconds % 86_400) / 3_600);
